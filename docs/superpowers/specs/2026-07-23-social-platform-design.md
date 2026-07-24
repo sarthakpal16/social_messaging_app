@@ -11,7 +11,8 @@ and chat with friends in real time. Posts, feeds, and other Facebook-style
 features are deliberately deferred to later versions.
 
 **Author's goals:** learn backend development (auth, databases, APIs,
-WebSockets) and produce a portfolio piece using an in-demand stack.
+WebSockets) and real-world deployment (Docker, CI/CD), and produce a
+portfolio piece using an in-demand stack.
 
 ## Goals (v1)
 
@@ -19,6 +20,8 @@ WebSockets) and produce a portfolio piece using an in-demand stack.
 - User search, friend requests (send / accept / decline), friends list
 - Real-time one-to-one chat between friends, with persistent history
 - Web app installable as a PWA
+- Deployed to a public URL on free-tier infrastructure, with an automated
+  test-and-deploy pipeline (see Deployment & CI/CD)
 
 ## Non-goals (v1)
 
@@ -28,7 +31,6 @@ WebSockets) and produce a portfolio piece using an in-demand stack.
 - Group chats
 - Native mobile app (React Native planned after the API stabilizes)
 - End-to-end encryption (see Future Directions)
-- Deployment / CI (local development only for now)
 
 ## Tech stack
 
@@ -41,6 +43,10 @@ WebSockets) and produce a portfolio piece using an in-demand stack.
 | Frontend | Next.js (React, TypeScript) | Separate SPA-style client consuming the API |
 | PWA | Web-app manifest + Serwist service worker | Installable on phones, offline app shell |
 | Tooling | npm workspaces monorepo; Bun as package manager | One repo, two apps; fast installs |
+| Hosting | Oracle Cloud Always Free VM (ARM Ampere A1) | Genuinely free forever; a full Linux box teaches real ops |
+| Containers | Docker Compose | Whole stack described in one file; industry standard |
+| Reverse proxy | Caddy | Automatic HTTPS via Let's Encrypt; minimal config (swapping to nginx is a future exercise) |
+| CI/CD | GitHub Actions + GitHub Container Registry | Free unlimited minutes and image hosting for public repos |
 
 ## Architecture
 
@@ -139,6 +145,53 @@ Rules:
 - WebSocket gateway covered by an e2e test using a Socket.IO test client.
 - Frontend testing kept light in v1.
 
+## Deployment & CI/CD
+
+### Hosting
+
+- **Oracle Cloud Always Free ARM VM** (Ampere A1, up to 4 OCPUs / 24 GB
+  RAM). Free-tier accounts have no billing relationship: the card is used
+  only for a one-time verification hold, and charges are impossible unless
+  the account is explicitly upgraded to Pay As You Go — which we never do.
+- Signup caveat: popular regions often report "out of capacity"; retry or
+  choose a less busy home region. Fallback if Oracle won't cooperate:
+  GCP always-free e2-micro (1 GB RAM — workable but tight).
+- The VM is **ARM64**, so CI builds `linux/arm64` images with
+  `docker buildx`.
+- Cost guardrails: never upgrade the account tier, create only resources
+  labeled "Always Free", set a budget alert at the minimum threshold.
+
+### What runs on the VM
+
+One Docker Compose stack, four containers:
+
+- **caddy** — reverse proxy; automatic HTTPS (Let's Encrypt). Routes the
+  web domain to `web` and an `api.` subdomain to `api`; proxies WebSocket
+  upgrades for Socket.IO.
+- **web** — Next.js standalone build
+- **api** — NestJS; runs `prisma migrate deploy` on startup so schema
+  migrations apply automatically on each deploy
+- **postgres** — data on a named Docker volume
+
+Domain: a free DuckDNS subdomain (or a personally owned domain later);
+required for HTTPS certificates.
+
+### Backups
+
+Nightly `pg_dump` via cron on the VM to a local backups directory,
+optionally synced to Cloudflare R2 free tier (10 GB) for an off-box copy.
+
+### Pipeline (GitHub Actions)
+
+- **On every pull request:** lint → unit tests → e2e tests against a
+  throwaway Postgres service container → build both apps. Branch
+  protection blocks merging on failure.
+- **On merge to main:** re-run tests → build `linux/arm64` images with
+  buildx → push to GitHub Container Registry → SSH into the VM →
+  `docker compose pull && docker compose up -d` → smoke-check the live
+  health endpoint.
+- Deploy credentials (SSH private key, host) live in GitHub repo secrets.
+
 ## Future directions (recorded decisions)
 
 - **AI features (planned):** LLM-powered chat summaries and other assistant
@@ -149,4 +202,5 @@ Rules:
   is ever adopted, AI features must move client-side. This trade-off was
   made consciously on 2026-07-23.
 - **v2 candidates:** posts/comments/likes/feed, media uploads, notifications,
-  group chat, React Native mobile app, deployment.
+  group chat, React Native mobile app, swapping Caddy for nginx as an ops
+  exercise.
