@@ -45,7 +45,7 @@ WebSockets) and produce a portfolio piece using an in-demand stack.
 ## Architecture
 
 ```
-social-platform/
+social_messaging_app/
 ├── apps/
 │   ├── api/    → NestJS backend (REST + WebSocket gateway)
 │   └── web/    → Next.js frontend (PWA-enabled)
@@ -98,11 +98,12 @@ Rules:
 ### Friends
 
 - Search users by display name (simple `ILIKE` match, paginated).
-- Send friend request; receiver can accept or decline. Accepting creates a
-  Friendship and deletes/settles the request. Duplicate and reverse-direction
-  requests are rejected.
-- Friends list shows accepted friends; unfriending removes the Friendship
-  (conversation history is retained).
+- Send friend request; receiver can accept or decline. Accepting sets the
+  request status to ACCEPTED and creates a Friendship. Duplicate and
+  reverse-direction requests are rejected.
+- Friends list shows accepted friends; unfriending removes the Friendship.
+  An existing conversation and its history are retained but become read-only
+  until the users are friends again.
 
 ### Chat
 
